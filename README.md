@@ -37,6 +37,18 @@ Run the scripts from `src/` in this order. Each one writes to `data/` or `report
    `final`), calibrates its intervals with conformalized quantile regression, and writes the
    validation metrics and Diebold-Mariano tests to `reports/val_metrics_<config>.csv` and
    `reports/val_dm_<config>.csv`.
-6. `plots.py` and `eda.py` write the figures in `reports/figures/`.
+6. `train_lear.py traditional` and `train_lear.py extended` fit the two fixed-training LEAR
+   baselines (48 hourly/horizon-specific LASSO fits each). Traditional uses 319 inputs with
+   cutoff-safe historical price lags and archived exogenous forecasts; Extended uses 354
+   inputs covering LightGBM feature types. Both use training-only preprocessing and AIC
+   regularization selection. Traditional drops early training days without history. The
+   traditional-feature model is adapted to two horizons and is not daily recalibrated.
+   Outputs: `reports/val_metrics_lear_<variant>.csv`,
+   `reports/lear_model_details_<variant>.csv`, and
+   `data/processed/val_predictions_lear_<variant>.parquet`.
+7. `plots.py` and `eda.py` write the figures in `reports/figures/`.
 
 The 2025 test year is not scored anywhere yet. It is reserved for the final evaluation.
+
+The previous-day gas price assumes the underlying market observation is available by
+9 AM the next day; exact historical publication timestamps have not been verified.
