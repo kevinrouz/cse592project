@@ -7,3 +7,4 @@ data/processed/
 .DS_Store
 local_changes*.patch
 reports/val_predictions_*.csv
+/.idea
