@@ -7,8 +7,9 @@ moment:
 - Day-ahead prices for day D itself are known, because the day-ahead market for D
   clears on D-1 around 1:30 PM. Prices for D+1 are not, since that auction closes
   at 10 AM on D. The latest price day available is therefore D, for both horizons.
-- Load, wind and solar forecasts come from the last vintage posted at or before
-  9 AM on D (see fetch_forecasts.py).
+- Load, wind and solar forecasts, and the supply-side forecasts (available
+  generation capacity and MW on outage), come from the last vintage posted at or
+  before 9 AM on D (see fetch_forecasts.py).
 - Henry Hub gas uses the most recent spot price dated D-1 or earlier. EIA dates the
   series by trade date, and D's own trade has not settled by 9 AM.
 
@@ -56,6 +57,23 @@ def load_forecasts():
     f = pd.concat(frames, axis=1).groupby(level=[0, 1]).ffill()
     f["net_load"] = f["load"] - f["wind"] - f["solar"]
     return f
+
+
+def load_supply():
+    """Forecast available generation capacity and MW on outage (pre-9 AM vintages).
+
+    Kept apart from load_forecasts(): the outage report ignores DST, so merging it
+    there would add hours that the load forecast lacks and forward-fill load into
+    them, changing the existing features.
+    """
+    frames = []
+    for name in ["capacity", "outage"]:
+        files = sorted(RAW.glob(f"forecast_{name}_*.parquet"))
+        if not files:
+            raise FileNotFoundError(f"no forecast_{name}_*.parquet in {RAW}; run src/fetch_forecasts.py")
+        f = pd.concat(pd.read_parquet(x) for x in files).drop_duplicates(["origin", "date", "hour"], keep="last")
+        frames.append(f.set_index(["origin", "date", "hour"])["value"].rename(name))
+    return pd.concat(frames, axis=1)
 
 
 def build():
@@ -109,6 +127,32 @@ def build():
     rows["net_load_change"] = rows["net_load"] - rows["net_load_d0"]
     rows["solar_share"] = rows["solar"] / rows["load"]
     rows["wind_share"] = rows["wind"] / rows["load"]
+
+    # Grid tightness (see reports/spike_diagnostics/spikechanges_writeup.md). Prices
+    # spike when the margin between available generation and demand is thin, and
+    # the demand-side inputs above cannot see that margin. Reserve is ERCOT's
+    # forecast available capacity minus its load forecast, both from the same
+    # pre-9 AM postings.
+    supply = load_supply()
+    sp = supply.reindex(pd.MultiIndex.from_frame(rows[["origin", "date", "hour"]]))
+    rows["capacity"] = sp["capacity"].to_numpy()
+    rows["outage"] = sp["outage"].to_numpy()
+    rows["reserve"] = rows["capacity"] - rows["load"]
+    # Scale-free version, since load and capacity both grew over 2019-2025.
+    rows["reserve_ratio"] = rows["reserve"] / rows["load"]
+    reserve_all = (supply["capacity"] - forecasts["load"]).dropna()
+    ratio_all = (reserve_all / forecasts["load"].reindex(reserve_all.index)).rename("ratio")
+    rows = rows.join(reserve_all.groupby(level=["origin", "date"]).min().rename("reserve_day_min"),
+                     on=["origin", "date"])
+    rows = rows.join(ratio_all.groupby(level=["origin", "date"]).min().rename("reserve_ratio_day_min"),
+                     on=["origin", "date"])
+    # Change from day D, as for net load: D's reserve comes from the D-1 posting.
+    today = pd.MultiIndex.from_arrays([rows["origin"] - pd.Timedelta(days=1), rows["origin"], rows["hour"]])
+    rows["reserve_change"] = rows["reserve"] - reserve_all.reindex(today).to_numpy()
+    rows["reserve_ratio_change"] = rows["reserve_ratio"] - ratio_all.reindex(today).to_numpy()
+    # The MW columns above drift upward as ERCOT's fleet grows (capacity +17% from
+    # 2019 to 2023), so trees fit on early years cannot place later values. The
+    # ratio columns and outage MW have no trend and are the ones used for modeling.
 
     gas_daily = gas.reindex(pd.date_range(gas.index.min(), "2026-01-01")).ffill()
     rows["gas_price"] = gas_daily.reindex(rows["origin"] - pd.Timedelta(days=1)).to_numpy()

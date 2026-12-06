@@ -46,7 +46,12 @@ Run the scripts from `src/` in this order. Each one writes to `data/` or `report
    Outputs: `reports/val_metrics_lear_<variant>.csv`,
    `reports/lear_model_details_<variant>.csv`, and
    `data/processed/val_predictions_lear_<variant>.parquet`.
-7. `plots.py` and `eda.py` write the figures in `reports/figures/`.
+7. `plots.py` and `eda.py` write the figures in `reports/figures/`. The `final`
+   configuration is now the spike-weighted model, so `python src/plots.py` alone gives
+   a different `examples.png` from the milestone report. Use `python src/plots.py features`
+   to rebuild the milestone version. Fixed-date comparisons (`--origins`, `--variants`)
+   go to `reports/spike_diagnostics/figures/`; see
+   `reports/spike_diagnostics/spikechanges_writeup.md` for the spike work.
 
 The 2025 test year is not scored anywhere yet. It is reserved for the final evaluation.
 
